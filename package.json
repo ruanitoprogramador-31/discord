@@ -1,0 +1,14 @@
+{
+  "name": "sdk-store-screen-activity",
+  "version": "1.0.0",
+  "description": "Discord Activity de compartilhamento de tela P2P via WebRTC",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDK STORE — Screen Share</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #111214;
+    color: #f2f3f5;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px;
+    background: #1e1f22;
+    border-bottom: 1px solid #2b2d31;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #23a55a; }
+  .controls { display: flex; gap: 10px; align-items: center; }
+  button, select {
+    background: #2b2d31;
+    color: #f2f3f5;
+    border: 1px solid #3f4147;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  button:hover { background: #35373c; }
+  button.primary { background: #da373c; border-color: #da373c; }
+  button.primary:hover { background: #a1282c; }
+  button.stop { background: #4e5058; }
+  main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    position: relative;
+  }
+  video {
+    width: 100%;
+    height: 100%;
+    max-height: calc(100vh - 80px);
+    background: #000;
+    border-radius: 12px;
+    object-fit: contain;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .placeholder {
+    position: absolute;
+    text-align: center;
+    color: #949ba4;
+    pointer-events: none;
+  }
+  .placeholder h2 { color: #f2f3f5; margin-bottom: 6px; font-size: 18px; }
+  .status { font-size: 12px; color: #949ba4; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="dot" id="statusDot"></div>
+      <span>SDK STORE • Screen Share</span>
+      <span class="status" id="statusText">Conectando...</span>
+    </div>
+    <div class="controls">
+      <select id="quality">
+        <option value="1080p60">1080p • 60 FPS</option>
+        <option value="720p60" selected>720p • 60 FPS (Leve)</option>
+        <option value="720p30">720p • 30 FPS (Ultra Leve)</option>
+      </select>
+      <button class="primary" id="btnShare">🖥️ Compartilhar Tela</button>
+      <button class="stop" id="btnStop" style="display:none;">⏹️ Parar</button>
+      <button id="btnFullscreen">⛶ Tela Cheia</button>
+    </div>
+  </header>
+
+  <main>
+    <video id="video" autoplay playsinline></video>
+    <div class="placeholder" id="placeholder">
+      <h2>Nenhuma tela sendo compartilhada</h2>
+      <p>Clique em <b>Compartilhar Tela</b> acima ou aguarde alguém da call iniciar.</p>
+    </div>
+  </main>
+
+<script type="module">
+  import { DiscordSDK } from 'https://esm.sh/@discord/embedded-app-sdk@1';
+
+  const videoEl = document.getElementById('video');
+  const placeholder = document.getElementById('placeholder');
+  const statusText = document.getElementById('statusText');
+  const btnShare = document.getElementById('btnShare');
+  const btnStop = document.getElementById('btnStop');
+  const btnFullscreen = document.getElementById('btnFullscreen');
+  const qualityEl = document.getElementById('quality');
+
+  let roomId = 'sala-padrao';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const clientId = params.get('client_id');
+    if (clientId) {
+      const discordSdk = new DiscordSDK(clientId);
+      await discordSdk.ready();
+      roomId = discordSdk.channelId || discordSdk.instanceId || 'sala-padrao';
+    }
+  } catch (e) {
+    console.warn('Rodando fora do Discord ou sem client_id:', e.message);
+  }
+
+  const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${wsProto}//${location.host}`);
+  let pc = null;
+  let localStream = null;
+
+  const rtcConfig = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  };
+
+  function createPeer() {
+    if (pc) pc.close();
+    pc = new RTCPeerConnection(rtcConfig);
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) ws.send(JSON.stringify({ type: 'ice', candidate: e.candidate }));
+    };
+
+    pc.ontrack = (e) => {
+      videoEl.srcObject = e.streams[0];
+      placeholder.style.display = 'none';
+      statusText.textContent = 'Assistindo transmissão';
+    };
+
+    if (localStream) {
+      localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+    }
+    return pc;
+  }
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'join', roomId }));
+    statusText.textContent = 'Conectado na call';
+  };
+
+  ws.onmessage = async (event) => {
+    const msg = JSON.parse(event.data);
+
+    if (msg.type === 'peer-joined' && localStream) {
+      const peer = createPeer();
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      ws.send(JSON.stringify({ type: 'offer', offer }));
+    }
+
+    if (msg.type === 'offer') {
+      const peer = createPeer();
+      await peer.setRemoteDescription(new RTCSessionDescription(msg.offer));
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      ws.send(JSON.stringify({ type: 'answer', answer }));
+    }
+
+    if (msg.type === 'answer' && pc) {
+      await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+    }
+
+    if (msg.type === 'ice' && pc) {
+      await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+    }
+
+    if (msg.type === 'stop-share') {
+      if (!localStream) {
+        videoEl.srcObject = null;
+        placeholder.style.display = 'block';
+        statusText.textContent = 'Transmissão encerrada';
+      }
+    }
+  };
+
+  btnShare.onclick = async () => {
+    const q = qualityEl.value;
+    const constraints = {
+      video: {
+        frameRate: q.includes('60') ? 60 : 30,
+        width: q.includes('1080') ? 1920 : 1280,
+        height: q.includes('1080') ? 1080 : 720,
+      },
+      audio: true,
+    };
+
+    try {
+      localStream = await navigator.mediaDevices.getDisplayMedia(constraints);
+      videoEl.srcObject = localStream;
+      videoEl.muted = true;
+      placeholder.style.display = 'none';
+      btnShare.style.display = 'none';
+      btnStop.style.display = 'inline-block';
+      statusText.textContent = 'Compartilhando sua tela';
+
+      const peer = createPeer();
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      ws.send(JSON.stringify({ type: 'offer', offer }));
+
+      localStream.getVideoTracks()[0].onended = () => stopSharing();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  function stopSharing() {
+    if (localStream) {
+      localStream.getTracks().forEach((t) => t.stop());
+      localStream = null;
+    }
+    if (pc) {
+      pc.close();
+      pc = null;
+    }
+    videoEl.srcObject = null;
+    videoEl.muted = false;
+    placeholder.style.display = 'block';
+    btnShare.style.display = 'inline-block';
+    btnStop.style.display = 'none';
+    statusText.textContent = 'Conectado na call';
+    ws.send(JSON.stringify({ type: 'stop-share' }));
+  }
+
+  btnStop.onclick = stopSharing;
+  btnFullscreen.onclick = () => {
+    if (videoEl.requestFullscreen) videoEl.requestFullscreen();
+  };
+</script>
+</body>
+</html>
