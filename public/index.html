@@ -164,6 +164,10 @@
   ws.onmessage = async (event) => {
     const msg = JSON.parse(event.data);
 
+    if (msg.type === 'joined' && !localStream) {
+      ws.send(JSON.stringify({ type: 'request-offer' }));
+    }
+
     if (msg.type === 'peer-joined' && localStream) {
       const peer = createPeer(msg.peerId);
       const offer = await peer.createOffer();
