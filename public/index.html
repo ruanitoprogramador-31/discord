@@ -106,14 +106,13 @@
   const btnFullscreen = document.getElementById('btnFullscreen');
   const qualityEl = document.getElementById('quality');
 
-  let roomId = 'sala-padrao';
+  const params = new URLSearchParams(window.location.search);
+  let roomId = params.get('sala') || 'sala-sdk-store';
   try {
-    const params = new URLSearchParams(window.location.search);
     const clientId = params.get('client_id');
     if (clientId) {
       const discordSdk = new DiscordSDK(clientId);
       await discordSdk.ready();
-      roomId = discordSdk.channelId || discordSdk.instanceId || 'sala-padrao';
     }
   } catch (e) {
     console.warn('Rodando fora do Discord ou sem client_id:', e.message);
