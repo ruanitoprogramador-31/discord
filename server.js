@@ -25,6 +25,18 @@ function broadcast(roomId, sender, data) {
     }
 }
 
+function sendToPeer(roomId, targetPeerId, data) {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const msg = JSON.stringify(data);
+    for (const client of room) {
+        if (client.peerId === targetPeerId && client.readyState === 1) {
+            client.send(msg);
+            break;
+        }
+    }
+}
+
 wss.on('connection', (ws) => {
     let currentRoom = null;
     let peerId = Math.random().toString(36).slice(2, 10);
@@ -49,7 +61,11 @@ wss.on('connection', (ws) => {
         }
 
         if (currentRoom) {
-            broadcast(currentRoom, ws, { ...msg, from: peerId });
+            if (msg.to) {
+                sendToPeer(currentRoom, msg.to, { ...msg, from: peerId });
+            } else {
+                broadcast(currentRoom, ws, { ...msg, from: peerId });
+            }
         }
     });
 
